@@ -124,8 +124,8 @@
             <Private>false</Private>
         </Reference>
 
-        <Reference Include="KMCoreUtils" Condition="Exists('$(ModsFolder)/KMCoreUtils')">
-            <HintPath>$(ModsFolder)/KMCoreUtils/KMCoreUtils.dll</HintPath>
+        <Reference Include="Dexterity" Condition="Exists('$(ModsFolder)/Dexterity')">
+            <HintPath>$(ModsFolder)/Dexterity/Dexterity.dll</HintPath>
             <Private>false</Private>
         </Reference>
     </ItemGroup>

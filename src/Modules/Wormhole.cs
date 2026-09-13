@@ -1,7 +1,7 @@
 ﻿using System;
 using System.Collections;
 using System.Collections.Generic;
-using System.ComponentModel;
+using BetterPlanets.Extensions;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using SFS;
@@ -11,7 +11,8 @@ using SFS.World.Maps;
 using SFS.WorldBase;
 using UnityEngine;
 using Environment = SFS.World.Environment;
-using BetterPlanets.Extensions;
+using Dexterity.Extensions;
+using Dexterity.Hooks;
 
 namespace BetterPlanets.Modules;
 
@@ -46,10 +47,10 @@ public class WormholeData
     public string TargetBodyCodeName { get; set; }
 
     [JsonProperty("entryHeight")]
-    public float EntryHeight { get; set; } = 0f;
+    public float EntryHeight { get; set; }
     
     [JsonProperty("exitHeight")]
-    public float ExitHeight { get; set; } = 0f;
+    public float ExitHeight { get; set; }
     
     [JsonProperty("entryType")]
     public string EntryTypeString { get; set; } = "Enclosure";
@@ -136,7 +137,9 @@ public class WormholePlanetHandler : MonoBehaviour
                 break;
         }
     }
-    
+
+    #region Wormhole Logic
+
     private bool IsOutsideWormholeRadius(Rocket rocket, Planet planet, double entryHeight)
     {
         Bounds box = rocket.GetGlobalBoundingBox();
@@ -239,7 +242,12 @@ public class WormholePlanetHandler : MonoBehaviour
             break;
         }
     }
+
+    #endregion
     
+
+    #region Teleportation Logic
+
     private IEnumerator TeleportSequence(Rocket rocket)
     { 
         if (!_targetPlanet) yield break;
@@ -319,9 +327,12 @@ public class WormholePlanetHandler : MonoBehaviour
         Debug.Log($"[BetterPlanets] Teleport complete. Chord exit at {exitAngle * 180.0 / Math.PI:F1} deg");
         #endif
     }
+
+    #endregion
 }
 
-public static class Wormhole
+[PlanetHooks.PlanetModule]
+public static class WormholeModule
 {
     public static void OnCreateEnvironment(Planet planet, Environment environment, WorldEnvironment worldEnvironment)
     {
@@ -335,16 +346,4 @@ public static class Wormhole
         var handler = planet.gameObject.AddComponent<WormholePlanetHandler>();
         handler.Initialize(planet, wormholeData);
     }
-
-    // public static void OnAtmosphericEntry(Rocket rocket, Planet planet)
-    // {
-    //     var customData = planet.data.CustomData;
-    //     if (!customData.TryGetValue(WormholeData.CustomDataKey, out var token) || token is not JObject obj) return;
-    //
-    //     var data = obj.ToObject<WormholeData>();
-    //     if (data is { IsWormhole: true })
-    //     { 
-    //         Debug.Log($"[BetterPlanets] Rocket {rocket.rocketName} entered wormhole atmosphere of {planet.codeName}");
-    //     }
-    // }
 }

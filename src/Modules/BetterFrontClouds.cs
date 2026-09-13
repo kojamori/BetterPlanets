@@ -7,7 +7,8 @@ using SFS.World;
 using SFS.WorldBase;
 using UnityEngine;
 using Environment = SFS.World.Environment;
-using BetterPlanets.Extensions;
+using Dexterity.Extensions;
+using Dexterity.Hooks;
 using SFS;
 using SFS.World.PlanetModules;
 
@@ -16,7 +17,8 @@ namespace BetterPlanets.Modules;
 public class FrontCloudsCustomData: FrontCloudsModule
 {
     public const string CustomDataKey = "FRONT_CLOUDS_DATA";
-
+    
+    #region Data Schema
     [JsonProperty("layerOrder")] 
     public int SortingOrder { get; set; } = 200;
     
@@ -32,18 +34,17 @@ public class FrontCloudsCustomData: FrontCloudsModule
     [JsonProperty("rotationEnabled")]
     public bool RotationEnabled { get; set; }
     
-    
-    
     [JsonProperty("rotationUnits")]
     public string RotationUnitsString { get; set; } = "DegreesPerSecond";
+
+    [JsonProperty("rotationSpeed")]
+    public float RotationSpeed { get; set; }
+    #endregion
     
     public RotationUnitsType RotationUnits =>
         Enum.TryParse<RotationUnitsType>(RotationUnitsString, true, out var result) 
             ? result 
             : RotationUnitsType.DegreesPerSecond;
-
-    [JsonProperty("rotationSpeed")]
-    public float RotationSpeed { get; set; }
     
     public float ConvertToDegreesPerSecond(float planetRadius)
     {
@@ -127,15 +128,83 @@ public class FrontCloudsRotator : MonoBehaviour
     }
 }
 
-public static class BetterFrontClouds
+public static class FrontCloudsHelper
 {
-    private static readonly Dictionary<string, Material[]> FrontCloudMaterialsTable = new();
-    private static readonly Dictionary<string, FrontClouds[]> FrontCloudsTable = new();
     private static readonly int TextureCutout = Shader.PropertyToID("_TextureCutout");
     private static readonly int FadeZoneM = Shader.PropertyToID("_FadeZoneM");
     private static readonly int SharpenAlpha = Shader.PropertyToID("_SharpenAlpha");
     private static readonly int CloudsTex = Shader.PropertyToID("_CloudsTex");
+    
+    public static Material CreateFrontCloudsMaterial(Planet planet, FrontCloudsModule input, Shader shader, I_MsgLogger log)
+    {
+        var material = new Material(shader);
+        material.SetTexture(CloudsTex, Base.planetLoader.GetTexture(input.cloudsTexture, log));
+        material.SetFloat(TextureCutout, input.cloudTextureCutout);
+        material.SetFloat(FadeZoneM, 1f / Mathf.Clamp(input.fadeZoneHeight / ((float)planet.Radius + input.height), 0.0001f, 1f));
+        material.SetFloat(SharpenAlpha, input.sharpenAlpha ? 1f : 0f);
+        material.renderQueue = 3010;
+        return material;
+    }
+    
+    public static FrontClouds CreateFrontCloudsInstance(Planet planet, Transform parent, Transform cloudsPrefab, Material material, FrontCloudsCustomData data)
+    {
+        var transform = UnityEngine.Object.Instantiate(cloudsPrefab, parent, true);
+        transform.name = planet.codeName + " Front Clouds " + data.cloudsTexture;
+        transform.localPosition = Vector3.forward * data.positionZ;
+        transform.localScale = Vector3.one;
+    
+        var renderer = transform.GetComponent<MeshRenderer>();
+        renderer.material = material;
+        renderer.sortingLayerName = "Default";
+        renderer.sortingOrder = data.SortingOrder;
+    
+        transform.GetComponent<MeshFilter>().sharedMesh = CreateFrontCloudsMesh(planet, data);
+    
+        return transform.gameObject.AddComponent<FrontClouds>();
+    }
+    
+    private static Mesh CreateFrontCloudsMesh(Planet planet, FrontCloudsCustomData data)
+    {
+        var radius = (float)planet.Radius + data.height;
+        var vertices = new Vector3[502];
+        var uv = new Vector2[502];
+    
+        for (int i = 0; i <= 501; i++)
+        {
+            float angle = (float)(i * -Math.PI * 2.0 / 501.0);
+            var dir = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
+            vertices[i] = dir * radius;
+            uv[i] = dir * 0.5f + Vector2.one * 0.5f;
+        }
+    
+        var triangles = new int[1500];
+        for (var i = 0; i < 500; i++)
+        {
+            var idx = i * 3;
+            triangles[idx] = 0;
+            triangles[idx + 1] = i + 1;
+            triangles[idx + 2] = i + 2;
+        }
+    
+        var mesh = new Mesh
+        {
+            vertices = vertices,
+            uv = uv,
+            triangles = triangles
+        };
+        mesh.RecalculateBounds();
+        mesh.name = planet.name + " Front Clouds Mesh " + data.cloudsTexture;
+        return mesh;
+    }
+}
 
+[PlanetHooks.PlanetModule]
+public static class BetterFrontClouds
+{
+    private static readonly Dictionary<string, Material[]> FrontCloudMaterialsTable = new();
+    private static readonly Dictionary<string, FrontClouds[]> FrontCloudsTable = new();
+
+    [UsedImplicitly]
     public static void OnSetupData(
         Planet planet, 
         Shader terrainShader,
@@ -170,13 +239,14 @@ public static class BetterFrontClouds
         for (var i = 0; i < frontCloudsData.Length; i++)
         {
             var data = frontCloudsData[i];
-            materials[i] = CreateFrontCloudsMaterial(planet, data, frontCloudsShader, log);
+            materials[i] = FrontCloudsHelper.CreateFrontCloudsMaterial(planet, data, frontCloudsShader, log);
         }
         
         FrontCloudMaterialsTable.Add(planet.codeName, materials);
-        FrontCloudsTable.Add(planet.codeName, []);
+        FrontCloudsTable.Add(planet.codeName, new FrontClouds[frontCloudsData.Length]);
     }
     
+    [UsedImplicitly]
     public static void OnCreateEnvironment(Planet planet, Environment environment, WorldEnvironment worldEnvironment)
     {
         var atmospherePrefab = worldEnvironment.atmospherePrefab;
@@ -227,12 +297,19 @@ public static class BetterFrontClouds
         }
     }
     
+    [UsedImplicitly]
+    public static void OnDestroy(Planet planet)
+    {
+        FrontCloudMaterialsTable.Remove(planet.codeName);
+        FrontCloudsTable.Remove(planet.codeName);
+    }
+    
     private static void CreateFrontClouds(Planet planet, Environment environment, FrontCloudsCustomData data, Material frontCloudMaterial, int index, Transform atmospherePrefab)
     {
         if (!FrontCloudsTable.TryGetValue(planet.codeName, out var frontClouds))
         {
-            frontClouds = [];
-            FrontCloudsTable.Add(planet.codeName, frontClouds);
+            Debug.LogWarning("[BetterFrontClouds] Could not find table of front clouds for " + planet.codeName);
+            return;
         }
         
             
@@ -243,7 +320,7 @@ public static class BetterFrontClouds
         }
 
         var frontCloud =
-            CreateFrontCloudsInstance(planet, environment.holder, atmospherePrefab, frontCloudMaterial, data);
+            FrontCloudsHelper.CreateFrontCloudsInstance(planet, environment.holder, atmospherePrefab, frontCloudMaterial, data);
 
         if (!frontCloud)
         {
@@ -266,75 +343,6 @@ public static class BetterFrontClouds
             Debug.Log($"[BetterFrontClouds] Rotation is disabled for planet {planet.codeName}. No rotation will be applied.");
             #endif
         }
-            
-        
-    }
-    
-    private static Material CreateFrontCloudsMaterial(Planet planet, FrontCloudsModule input, Shader shader, I_MsgLogger log)
-    {
-        var material = new Material(shader);
-        material.SetTexture(CloudsTex, Base.planetLoader.GetTexture(input.cloudsTexture, log));
-        material.SetFloat(TextureCutout, input.cloudTextureCutout);
-        material.SetFloat(FadeZoneM, 1f / Mathf.Clamp(input.fadeZoneHeight / ((float)planet.Radius + input.height), 0.0001f, 1f));
-        material.SetFloat(SharpenAlpha, input.sharpenAlpha ? 1f : 0f);
-        material.renderQueue = 3010;
-        return material;
-    }
-    
-    private static FrontClouds CreateFrontCloudsInstance(Planet planet, Transform parent, Transform cloudsPrefab, Material material, FrontCloudsCustomData data)
-    {
-        var transform = UnityEngine.Object.Instantiate(cloudsPrefab, parent, true);
-        transform.name = planet.codeName + " Front Clouds " + data.cloudsTexture;
-        transform.localPosition = Vector3.forward * data.positionZ;
-        transform.localScale = Vector3.one;
-    
-        var renderer = transform.GetComponent<MeshRenderer>();
-        renderer.material = material;
-        renderer.sortingLayerName = "Default";
-        renderer.sortingOrder = data.SortingOrder;
-    
-        transform.GetComponent<MeshFilter>().sharedMesh = CreateFrontCloudsMesh(planet, data);
-    
-        return transform.gameObject.AddComponent<FrontClouds>();
-    }
-    
-    private static Mesh CreateFrontCloudsMesh(Planet planet, FrontCloudsCustomData data)
-    {
-        var radius = (float)planet.Radius + data.height;
-        var vertices = new Vector3[502];
-        var uv = new Vector2[502];
-    
-        for (int i = 0; i <= 501; i++)
-        {
-            float angle = (float)(i * -Math.PI * 2.0 / 501.0);
-            var dir = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
-            vertices[i] = dir * radius;
-            uv[i] = dir * 0.5f + Vector2.one * 0.5f;
-        }
-    
-        var triangles = new int[1500];
-        for (var i = 0; i < 500; i++)
-        {
-            var idx = i * 3;
-            triangles[idx] = 0;
-            triangles[idx + 1] = i + 1;
-            triangles[idx + 2] = i + 2;
-        }
-    
-        var mesh = new Mesh
-        {
-            vertices = vertices,
-            uv = uv,
-            triangles = triangles
-        };
-        mesh.RecalculateBounds();
-        mesh.name = planet.name + " Front Clouds Mesh " + data.cloudsTexture;
-        return mesh;
     }
 
-    public static void OnDestroy(Planet planet)
-    {
-        FrontCloudMaterialsTable.Remove(planet.codeName);
-        FrontCloudsTable.Remove(planet.codeName);
-    }
 }

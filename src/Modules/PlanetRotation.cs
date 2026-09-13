@@ -6,7 +6,8 @@ using SFS.World;
 using SFS.WorldBase;
 using UnityEngine;
 using Environment = SFS.World.Environment;
-using BetterPlanets.Extensions;
+using Dexterity.Extensions;
+using Dexterity.Hooks;
 
 namespace BetterPlanets.Modules;
 
@@ -63,7 +64,7 @@ public class PlanetRotator : MonoBehaviour
         _customData = customData;
         _degreesPerSecond = _customData.ConvertToDegreesPerSecond((float)_planet.data.basics.radius);
         
-        float initialRotation = WorldTime.main != null 
+        var initialRotation = WorldTime.main != null 
             ? _degreesPerSecond * (float)WorldTime.main.worldTime
             : 0f;
         
@@ -83,8 +84,10 @@ public class PlanetRotator : MonoBehaviour
 }
 
 
+[PlanetHooks.PlanetModule]
 public static class PlanetRotation
 {
+    [UsedImplicitly]
     public static void OnCreateEnvironment(Planet planet, Environment environment, WorldEnvironment worldEnvironment)
     {
         if (planet == null || environment?.holder == null) return;

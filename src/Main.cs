@@ -29,31 +29,17 @@ public class Main : Mod
     public override string IconLink => null;
     public override Action LoadKeybindings => null;
 
-    public override Dictionary<string, string> Dependencies => new();
+    public override Dictionary<string, string> Dependencies => new()
+    {
+        {"Dexterity", "0.1.0"}
+    };
 
     public override void Early_Load()
     {
-        new Harmony(Instance.ModNameID).PatchAll();
+        Dexterity.Hooks.PlanetHooks.RegisterAll();
     }
 
     public override void Load()
     {
     }
-
-    public List<Action<Planet, Shader, Shader, Shader, Shader, Shader, I_MsgLogger>> OnSetupData = 
-    [
-        BetterFrontClouds.OnSetupData
-    ];
-
-    public List<Action<Planet>> OnDestroy =
-    [
-        BetterFrontClouds.OnDestroy
-    ];
-    
-    public List<Action<Planet, SFS.World.Environment, SFS.World.WorldEnvironment>> OnCreateEnvironment = 
-    [
-        BetterFrontClouds.OnCreateEnvironment,
-        // PlanetRotation.OnCreateEnvironment,
-        Wormhole.OnCreateEnvironment
-    ];
 }
