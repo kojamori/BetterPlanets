@@ -21,7 +21,7 @@ public class Main : Mod
     }
 
     public override string ModNameID => "BetterPlanets";
-    public override string DisplayName => "Better Planets Beta";
+    public override string DisplayName => "Better Planets Alpha";
     public override string Author => "kojamori";
     public override string MinimumGameVersionNecessary => "1.6.00.16";
     public override string ModVersion => "0.1.0";
